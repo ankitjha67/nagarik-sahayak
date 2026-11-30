@@ -1,0 +1,67 @@
+# Nagarik Sahayak - one-command demo stack. No secret keys required.
+#
+#   docker compose up --build
+#
+# Then open http://localhost:3000, sign in with any 10-digit number and OTP
+# 123456 (DEMO_MODE), and run the full voice-first flow. The backend API is on
+# http://localhost:8001. MongoDB is the only hard dependency and is included.
+name: nagarik-sahayak
+
+services:
+  mongo:
+    image: mongo:7
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # One-shot: initialise the single-node replica set (Prisma needs transactions)
+  # and wait until a writable primary is elected.
+  mongo-init:
+    image: mongo:7
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: "no"
+    entrypoint:
+      - mongosh
+      - --host
+      - mongo
+      - --quiet
+      - --eval
+      - |
+        try { rs.status() }
+        catch (e) { rs.initiate({_id: "rs0", members: [{_id: 0, host: "mongo:27017"}]}) }
+        while (!db.hello().isWritablePrimary) { sleep(500) }
+        print("replica set primary ready")
+
+  backend:
+    build: ./backend
+    environment:
+      APP_ENV: development
+      DEMO_MODE: "true"                 # fixed OTP 123456, mock speech; no keys needed
+      MONGO_URL: "mongodb://mongo:27017/nagarik_sahayak?replicaSet=rs0"
+      DB_NAME: nagarik_sahayak
+      CORS_ORIGINS: "http://localhost:3000"
+    ports:
+      - "8001:8001"
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        REACT_APP_BACKEND_URL: "http://localhost:8001"
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  mongo-data:

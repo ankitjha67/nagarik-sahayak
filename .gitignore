@@ -101,3 +101,8 @@ backend/pdf_reports/*.pdf
 backend/pdf_reports/*.zip
 # Cache of blank official forms downloaded for filling (public docs, re-fetchable)
 backend/pdf_reports/_form_cache/
+
+# Local Docker build logs and scratch artifacts
+docker_up*.log
+backend/rf_test.pdf
+docker_*.log

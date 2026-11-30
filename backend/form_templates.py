@@ -64,10 +64,12 @@ _APY = {
         {"key": "nominee_name_aps", "anchor": "Nominee’s Name*", "dx": 6, "size": 9},
     ],
     "tick": [
-        # key, row label, option->anchor. The X goes in the box printed just
-        # before each option word; we place it a little left of the word.
+        # key, row label, option->anchor. The checkbox sits just AFTER each
+        # option word ("Yes [] No []"), so the X goes a little to the right of
+        # the matched word - not left, which landed in the wrong box (ticking
+        # "Yes" when the answer was "No").
         {"key": "is_income_tax_payer", "row": "Whether  Income Tax Payer",
-         "options": {"No": "No", "Yes": "Yes"}, "size": 9, "dx": -14},
+         "options": {"No": "No", "Yes": "Yes"}, "size": 9, "dx": 8},
     ],
     "choose": [
         # key, row label, and the printed options to mark (value must match one).
@@ -269,7 +271,8 @@ def positions_for(scheme_name: str, doc, profile: dict):
         positions.append({
             "profileKey": synth,
             "page": page_idx + 1,
-            "x": o.x0 + spec.get("dx", -11),
+            # the checkbox is printed just after the option word
+            "x": o.x1 + spec.get("dx", 8),
             "y": o.y1 + spec.get("dy", -1),
             "font_size": spec.get("size", 10),
             "label_y0": o.y0,

@@ -42,6 +42,39 @@ STATE_ALIASES = {
     "jk": "jammu and kashmir", "ap": "andhra pradesh", "up": "uttar pradesh",
     "mp": "madhya pradesh", "tn": "tamil nadu", "wb": "west bengal",
 }
+# Hindi (Devanagari) names map to the canonical English name. Without this a
+# Hindi-first user who types "बिहार" - the very example the prompt offers - was
+# rejected, because the validation set holds only English names. Spelling
+# variants (nukta/anusvara differences, common alternates) are included.
+HINDI_STATES = {
+    "आंध्र प्रदेश": "andhra pradesh", "आन्ध्र प्रदेश": "andhra pradesh",
+    "अरुणाचल प्रदेश": "arunachal pradesh", "असम": "assam", "आसाम": "assam",
+    "बिहार": "bihar", "छत्तीसगढ़": "chhattisgarh", "छत्तीसगड़": "chhattisgarh",
+    "गोवा": "goa", "गुजरात": "gujarat", "हरियाणा": "haryana",
+    "हिमाचल प्रदेश": "himachal pradesh", "झारखंड": "jharkhand", "झारखण्ड": "jharkhand",
+    "कर्नाटक": "karnataka", "केरल": "kerala", "केरला": "kerala",
+    "मध्य प्रदेश": "madhya pradesh", "महाराष्ट्र": "maharashtra", "मणिपुर": "manipur",
+    "मेघालय": "meghalaya", "मिज़ोरम": "mizoram", "मिजोरम": "mizoram",
+    "नागालैंड": "nagaland", "नगालैंड": "nagaland",
+    "ओडिशा": "odisha", "ओड़िशा": "odisha", "उड़ीसा": "odisha", "उडीसा": "odisha",
+    "पंजाब": "punjab", "राजस्थान": "rajasthan", "सिक्किम": "sikkim",
+    "तमिलनाडु": "tamil nadu", "तमिल नाडु": "tamil nadu", "तमिलनाडू": "tamil nadu",
+    "तेलंगाना": "telangana", "तेलंगना": "telangana", "त्रिपुरा": "tripura",
+    "उत्तर प्रदेश": "uttar pradesh", "उत्तराखंड": "uttarakhand", "उत्तराखण्ड": "uttarakhand",
+    "पश्चिम बंगाल": "west bengal", "बंगाल": "west bengal",
+    "अंडमान और निकोबार द्वीप समूह": "andaman and nicobar islands",
+    "अंडमान और निकोबार": "andaman and nicobar islands",
+    "अंडमान निकोबार": "andaman and nicobar islands",
+    "चंडीगढ़": "chandigarh", "चण्डीगढ़": "chandigarh",
+    "दादरा और नगर हवेली और दमन और दीव": "dadra and nagar haveli and daman and diu",
+    "दादरा और नगर हवेली": "dadra and nagar haveli and daman and diu",
+    "दमन और दीव": "dadra and nagar haveli and daman and diu",
+    "दिल्ली": "delhi", "नई दिल्ली": "delhi", "नयी दिल्ली": "delhi",
+    "जम्मू और कश्मीर": "jammu and kashmir", "जम्मू कश्मीर": "jammu and kashmir",
+    "जम्मू-कश्मीर": "jammu and kashmir",
+    "लद्दाख": "ladakh", "लक्षद्वीप": "lakshadweep",
+    "पुडुचेरी": "puducherry", "पांडिचेरी": "puducherry", "पुदुचेरी": "puducherry",
+}
 
 
 def get_next_missing_field(profile: dict) -> Optional[str]:
@@ -84,7 +117,8 @@ def parse_profile_answer(field: str, text: str):
         if len(raw) < 2:
             return None, "कृपया अपने राज्य का नाम बताएं।"
         key = re.sub(r'\s+', ' ', raw.lower()).strip()
-        key = STATE_ALIASES.get(key, key)
+        # Devanagari first (lower() leaves it unchanged), then English aliases.
+        key = HINDI_STATES.get(key, STATE_ALIASES.get(key, key))
         if key not in INDIAN_STATES:
             return None, "कृपया भारत के किसी राज्य या केंद्र शासित प्रदेश का नाम बताएं (उदाहरण: बिहार / Bihar)।"
         # Store the canonical Title Case name so the form reads cleanly.
@@ -232,17 +266,29 @@ async def profiler_agent_respond(user_id: str, content: str) -> Optional[dict]:
     if not user:
         return None
 
-    profile = user.profile or {}
-    if isinstance(profile, str):
-        profile = json.loads(profile)
+    # Evaluate completeness against the FULL profile (fullProfile + basic), not
+    # just the basic record. A citizen who already has these details - a demo
+    # citizen, or anyone who finished the V2 flow - must NOT be interviewed
+    # again: re-asking would overwrite a consistent profile with a few partial
+    # answers, and eligibility (which reads the full profile) would then
+    # contradict the summary - e.g. a man shown eligible for a maternity scheme
+    # because the stored gender never changed. We ask only for fields that are
+    # genuinely missing from everything we know.
+    from dpdp import profile_store
+    profile = profile_store.load(user)
+    # fullProfile stores the annual figure as `annual_income`; the intake uses
+    # `income`. Mirror it so a known income is never re-asked.
+    if profile.get("income") in (None, "", 0) and profile.get("annual_income") not in (None, "", 0):
+        profile["income"] = profile["annual_income"]
 
     if profile.get("_complete"):
         return None
 
     pending = get_next_missing_field(profile)
     if not pending:
+        basic = profile_store.load_basic(user)
         await prisma.user.update(where={"id": user_id}, data={
-            "profile": json.dumps({**profile, "_complete": True}, ensure_ascii=False)
+            "profile": json.dumps({**basic, **profile, "_complete": True}, ensure_ascii=False)
         })
         return None
 

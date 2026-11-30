@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import {
@@ -17,6 +17,36 @@ export default function LoginPage({ onLogin }) {
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
+  const [demoAvailable, setDemoAvailable] = useState(false);
+
+  // In a DEMO_MODE build, offer a one-tap sign-in so anyone (a judge, a first-
+  // time visitor) can see the whole flow without a real number or OTP.
+  useEffect(() => {
+    fetch(`${process.env.REACT_APP_BACKEND_URL}/api/demo/status`)
+      .then((r) => r.json())
+      .then((d) => setDemoAvailable(!!d.demo_mode))
+      .catch(() => {});
+  }, []);
+
+  const handleDemoLogin = async () => {
+    setLoading(true);
+    try {
+      await sendOTP("9000000001");                 // seeded demo citizen
+      const res = await verifyOTP("9000000001", "123456");
+      if (res.data.success) {
+        storeSession(res.data);
+        toast.success(tx("login.verified"));
+        onLogin(res.data.user_id, res.data.phone);
+      } else {
+        toast.error(res.data.message || tx("login.invalidOtp"));
+      }
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      toast.error(detail || tx("login.verifyFailed"));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSendOTP = async () => {
     if (phone.length < 10) {
@@ -118,6 +148,32 @@ export default function LoginPage({ onLogin }) {
                 </>
               )}
             </Button>
+
+            {demoAvailable && (
+              <div className="pt-1">
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="flex-1 h-px bg-gray-200" />
+                  <span className="text-xs text-gray-400 font-['Nunito']">या / or</span>
+                  <div className="flex-1 h-px bg-gray-200" />
+                </div>
+                <button
+                  data-testid="demo-login-btn"
+                  onClick={handleDemoLogin}
+                  disabled={loading}
+                  className="w-full h-12 rounded-full border-2 border-[#138808] text-[#138808] font-semibold text-base bg-white hover:bg-green-50 transition-all duration-200 hover:-translate-y-0.5 flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  {loading ? (
+                    <Loader2 className="animate-spin" size={20} />
+                  ) : (
+                    <>डेमो आज़माएँ · Try the demo</>
+                  )}
+                </button>
+                <p className="text-[11px] text-gray-400 text-center mt-2 font-['Nunito'] px-2">
+                  सैंपल नागरिक के साथ पूरा फ़्लो देखें। या किसी भी नंबर और OTP{" "}
+                  <span className="font-semibold">123456</span> से साइन इन करें।
+                </p>
+              </div>
+            )}
 
           </div>
         ) : (

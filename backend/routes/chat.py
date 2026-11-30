@@ -17,6 +17,7 @@ from models import ChatMessageRequest
 from services.chat import save_chat_prisma, get_chat_history_prisma
 from services.profiler import profiler_agent_respond
 from services.demo import is_demo_trigger, demo_stage_response
+from services.scheme_intent import detect_apply_scheme, scheme_apply_response
 from services.search import search_schemes_sync, SCHEMES_SEED, SCHEME_KEYWORDS, STOPWORDS
 from routes import api_router
 
@@ -121,6 +122,30 @@ async def send_chat_message(req: ChatMessageRequest):
             "profiler_field": "", "eligibility_results": demo.get("eligibility_results", []),
             "pdf_url": demo.get("pdf_url", ""), "pdf_urls": demo.get("pdf_urls", []),
             "tool_progress": demo.get("tool_progress", []),
+        }
+        await save_chat_prisma(req.user_id, bot_msg, "agent")
+        user_msg["status"] = "read"
+        return {"user_message": user_msg, "bot_message": bot_msg}
+
+    # The citizen named a scheme to apply for (e.g. "I want to apply for Atal
+    # Pension Yojana"). Take them straight into that scheme's application rather
+    # than the generic scheme list - this is the headline voice-first flow, and
+    # it must work even when the profile is already complete (so the base intake
+    # below would otherwise ask nothing and fall through to a canned reply).
+    apply_scheme = detect_apply_scheme(req.content)
+    if apply_scheme:
+        routed = scheme_apply_response(*apply_scheme)
+        bot_msg = {
+            "id": str(uuid.uuid4()), "user_id": req.user_id, "role": "assistant",
+            "content": routed["content"], "status": "delivered",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "tool_calls": routed.get("tool_calls", []),
+            "type": routed.get("type", "profiler_complete"),
+            "profiler_field": routed.get("profiler_field", ""),
+            "eligibility_results": routed.get("eligibility_results", []),
+            "pdf_url": routed.get("pdf_url", ""),
+            "pdf_urls": routed.get("pdf_urls", []),
+            "tool_progress": routed.get("tool_progress", []),
         }
         await save_chat_prisma(req.user_id, bot_msg, "agent")
         user_msg["status"] = "read"
@@ -231,19 +256,28 @@ async def transcribe_audio(request: Request, audio: UploadFile | None = File(Non
         await save_chat_prisma(user_id, user_msg, "user")
 
     query_text = transcript_hi or transcript_en
-    profiler_result = await profiler_agent_respond(user_id, query_text) if user_id else None
-    if profiler_result:
+    # Voice must route exactly like POST /chat, or speaking "apply for Atal
+    # Pension Yojana" lands on the generic scheme list instead of the scheme's
+    # application. Named scheme -> that scheme's flow; else base intake; else the
+    # generic helper.
+    apply_scheme = detect_apply_scheme(query_text)
+    routed = scheme_apply_response(*apply_scheme) if apply_scheme else None
+    profiler_result = None if routed else (
+        await profiler_agent_respond(user_id, query_text) if user_id else None
+    )
+    result = routed or profiler_result
+    if result:
         bot_msg = {
             "id": str(uuid.uuid4()), "user_id": user_id, "role": "assistant",
-            "content": profiler_result["content"], "status": "delivered",
+            "content": result["content"], "status": "delivered",
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "tool_calls": profiler_result.get("tool_calls", []),
-            "type": profiler_result.get("type", "profiler"),
-            "profiler_field": profiler_result.get("profiler_field", ""),
-            "eligibility_results": profiler_result.get("eligibility_results", []),
-            "pdf_url": profiler_result.get("pdf_url", ""),
-            "pdf_urls": profiler_result.get("pdf_urls", []),
-            "tool_progress": profiler_result.get("tool_progress", []),
+            "tool_calls": result.get("tool_calls", []),
+            "type": result.get("type", "profiler"),
+            "profiler_field": result.get("profiler_field", ""),
+            "eligibility_results": result.get("eligibility_results", []),
+            "pdf_url": result.get("pdf_url", ""),
+            "pdf_urls": result.get("pdf_urls", []),
+            "tool_progress": result.get("tool_progress", []),
         }
     else:
         mcp = get_bot_response_with_mcp(query_text, language)

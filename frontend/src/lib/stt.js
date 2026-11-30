@@ -97,7 +97,17 @@ export const recogniseOnDevice = (langCode, { maxSeconds = 8 } = {}) =>
   });
 
 // Per-viewer preference: which mode to use. Stored locally; a convenience only.
-export const getSttMode = () => { try { return localStorage.getItem("ns_stt_mode") || "server"; } catch { return "server"; } };
+// Default to on-device recognition (Web Speech API) where the browser has it:
+// it transcribes the citizen's real speech with no server key, which is what a
+// keyless/demo build needs - the server path depends on a configured STT engine
+// (or falls back to a mock that does not hear the actual audio).
+export const getSttMode = () => {
+  try {
+    const stored = localStorage.getItem("ns_stt_mode");
+    if (stored) return stored;
+  } catch { /* ignore */ }
+  return browserSpeechSupported() ? "browser" : "server";
+};
 export const setSttMode = (mode) => { try { localStorage.setItem("ns_stt_mode", mode); } catch { /* ignore */ } };
 export const getSttProvider = () => { try { return localStorage.getItem("ns_stt_provider") || ""; } catch { return ""; } };
 export const setSttProvider = (key) => { try { localStorage.setItem("ns_stt_provider", key || ""); } catch { /* ignore */ } };

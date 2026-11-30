@@ -1,7 +1,13 @@
 <!doctype html>
-<html lang="hi">
+<html lang="hi" translate="no">
     <head>
         <meta charset="utf-8" />
+        <!-- The app is already bilingual with its own language switcher. Browser
+             auto-translation (Chrome / Google Translate) rewrites the DOM text
+             nodes underneath React, which throws during reconciliation and shows
+             the "something went wrong" error screen. Opt the page out so the
+             browser never translates it. -->
+        <meta name="google" content="notranslate" />
         <!-- viewport-fit=cover is what makes the env(safe-area-inset-*) values
              non-zero on notched phones; without it the fixed bottom navigation
              renders underneath the iPhone home indicator and its buttons cannot

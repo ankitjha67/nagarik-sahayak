@@ -89,7 +89,25 @@ mobile/         ADB_RUNBOOK.md - install and test the app on a real phone
 docs/           PRODUCT_PLAN_UMANG.md (UMANG / API Setu plan), SECURITY_AND_STT.md
 ```
 
-## Run it locally
+## Quick start (Docker — no secret keys)
+
+The whole stack runs with one command and **no API keys or secrets**:
+
+```bash
+docker compose up --build
+```
+
+Then open **http://localhost:3000**, sign in with **any 10-digit number** and OTP
+**`123456`** (DEMO_MODE), and run the full voice-first flow. The API is on
+`http://localhost:8001`; MongoDB (a single-node replica set) is included.
+
+On Windows you can use the helper script instead: `.\run.ps1` (also `.\run.ps1
+down | logs | status | reset`).
+
+It is keyless because eligibility, screening and form-filling are rule-based, and
+the speech/LLM layers fall back to a mock when nothing is configured.
+
+## Run it locally (without Docker)
 
 MongoDB must be a replica set (Prisma uses transactions).
 

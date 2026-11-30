@@ -31,16 +31,15 @@ export const AppHeader = ({ showBack, onBack, onMenuClick, onNewChat }) => {
           <Menu size={20} />
         </button>
       ) : null}
-      {/* A compact Ashoka-chakra mark (transparent, so no white box on any
-          background) beside a crisp text wordmark. The full logo bakes the name
-          into the image illegibly at this size, so the name is real text. */}
-      <div className="flex items-center gap-2 min-w-0">
-        <img src="/chakra.png" alt="" aria-hidden="true" className="h-8 w-8 object-contain shrink-0" />
-        <div className="leading-tight min-w-0">
-          <div className="text-[15px] font-bold text-[#000080] font-['Mukta'] truncate">नागरिक सहायक</div>
-          <div className="text-[10px] font-semibold text-[#FF9933] tracking-wide font-['Nunito'] truncate">Nagarik Sahayak</div>
-        </div>
-      </div>
+      {/* The full Ashoka emblem - chakra with both tricolour ribbon wings,
+          transparent so it sits on any background. It is wide (ribbons), so it
+          carries the header on its own rather than crowding a wordmark into a
+          truncated sliver; the name is shown large on the splash and login. */}
+      <img
+        src="/emblem.png"
+        alt="Nagarik Sahayak"
+        className="h-9 w-auto object-contain object-left shrink-0"
+      />
       <div className="flex-1" />
       {/* In the header on every page rather than buried in settings. Someone who
           cannot read the current language cannot navigate to a settings screen

@@ -226,7 +226,22 @@ export default function ChatPage({ userId, language = "hi" }) {
       const res = await transcribeAudio(formData);
       if (res.data.success) {
         const { user_message, bot_message } = res.data;
-        setMessages((prev) => [...prev, user_message, bot_message]);
+
+        // Voice must reroute into the scheme collection exactly like typing does
+        // (see handleSend). Without this, speaking "apply for Atal Pension
+        // Yojana" showed the confirmation but stayed in chat, so the next spoken
+        // answer went to the generic intake instead of the form collection.
+        const eligible = (bot_message?.eligibility_results || [])
+          .filter((r) => r.eligible)
+          .map((r) => r.scheme);
+        if (bot_message?.type === "profiler_complete" && eligible.length > 0) {
+          const summary = { ...bot_message, pdf_urls: [], pdf_url: "" };
+          setMessages((prev) => [...prev, user_message, summary].filter(Boolean));
+          setSelectedSchemes(eligible);
+          setV2Mode("profiling");
+        } else {
+          setMessages((prev) => [...prev, user_message, bot_message]);
+        }
 
         if (res.data.is_mock) {
           toast.info("Demo mode - mock transcript used");
@@ -422,7 +437,11 @@ export default function ChatPage({ userId, language = "hi" }) {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input Bar */}
+      {/* Input Bar - hidden during per-scheme collection so the citizen answers
+          in the SmartProfiler (which validates each field and saves it to the
+          profile). Otherwise voice/text here would hit the generic chat intake
+          instead, re-running eligibility across every scheme. */}
+      {v2Mode !== "profiling" && (
       <div className="fixed bottom-14 left-0 right-0 bg-white border-t border-gray-100 px-3 py-2.5 z-30">
         <div className="max-w-md mx-auto flex items-center gap-2">
           {/* Hidden file input */}
@@ -519,6 +538,7 @@ export default function ChatPage({ userId, language = "hi" }) {
           </button>
         </div>
       </div>
+      )}
 
       <BottomNav />
     </div>

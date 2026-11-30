@@ -3,6 +3,8 @@ import {
   smartProfiler, updateUserFullProfile, generateRealFilledForms, verifyFields,
 } from "../lib/api";
 import api from "../lib/api";
+import { savePdf, isNativePlatform } from "../lib/pdf";
+import { toast } from "sonner";
 import { useLanguage } from "../lib/i18n";
 import {
   AlertTriangle, Check, ChevronRight, FileDown, Loader2, Download, RotateCcw,
@@ -153,30 +155,12 @@ export const SmartProfiler = ({ userId, schemeNames, onComplete, onMessage }) =>
           </p>
         </div>
         {(pdfResults.pdf_urls || []).map((p, i) => (
-          <a
+          <SingleDownloadButton
             key={i}
-            href={`${backendUrl}${p.pdf_url}`}
-            data-testid={`pdf-download-${i}`}
-            className="flex items-center gap-3 px-4 py-3 bg-white border border-gray-100 rounded-xl hover:shadow-sm transition-all"
-          >
-            <div className="w-9 h-9 rounded-lg bg-green-50 flex items-center justify-center flex-shrink-0">
-              <FileDown size={16} className="text-green-600" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <span className="text-xs font-bold text-gray-900 font-['Mukta'] block truncate">
-                {p.scheme_name_hindi || p.scheme_name}
-              </span>
-              <span className="text-[10px] text-gray-500 font-['Nunito']">
-                {flaggedNames.has(p.scheme_name)
-                  ? "सत्यापन हेतु भेजा गया / Sent for verification"
-                  : "Pre-filled Application"}
-              </span>
-            </div>
-            {flaggedNames.has(p.scheme_name) && (
-              <ShieldCheck size={14} className="text-amber-500 flex-shrink-0" />
-            )}
-            <Download size={14} className="text-gray-400" />
-          </a>
+            p={p}
+            index={i}
+            flagged={flaggedNames.has(p.scheme_name)}
+          />
         ))}
 
         {issuedAny && (
@@ -401,6 +385,67 @@ export const SmartProfiler = ({ userId, schemeNames, onComplete, onMessage }) =>
   );
 };
 
+// Single-form download. Uses the same blob + programmatic-click path as
+// DownloadAllButton so Capacitor's WebView download listener saves the PDF
+// straight to Documents, instead of an <a href> navigation that pops the
+// Android share/open sheet.
+const SingleDownloadButton = ({ p, index, flagged }) => {
+  const [downloading, setDownloading] = useState(false);
+  const [done, setDone] = useState(false);
+
+  const handleDownload = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      const fileName = `${(p.scheme_name || "Form").replace(/\s+/g, "_")}_Form.pdf`;
+      // /api/pdf/{id} is auth-protected: go through the api client so the bearer
+      // token (and 401 refresh) is attached. pdf_url starts with "/api" and the
+      // api baseURL already ends in "/api", so strip the leading "/api".
+      const resp = await api.get(p.pdf_url.replace(/^\/api/, ""), { responseType: "blob" });
+      await savePdf(resp.data, fileName, { openShare: false });
+      setDone(true);
+      if (isNativePlatform()) {
+        toast.success(`${fileName} - Documents में सेव हुआ / Saved to Documents`);
+      }
+    } catch {}
+    setDownloading(false);
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleDownload}
+      disabled={downloading}
+      data-testid={`pdf-download-${index}`}
+      className="w-full text-left flex items-center gap-3 px-4 py-3 bg-white border border-gray-100 rounded-xl hover:shadow-sm transition-all disabled:cursor-wait"
+    >
+      <div className="w-9 h-9 rounded-lg bg-green-50 flex items-center justify-center flex-shrink-0">
+        {downloading ? (
+          <Loader2 size={16} className="text-green-600 animate-spin" />
+        ) : done ? (
+          <Check size={16} className="text-green-600" />
+        ) : (
+          <FileDown size={16} className="text-green-600" />
+        )}
+      </div>
+      <div className="flex-1 min-w-0">
+        <span className="text-xs font-bold text-gray-900 font-['Mukta'] block truncate">
+          {p.scheme_name_hindi || p.scheme_name}
+        </span>
+        <span className="text-[10px] text-gray-500 font-['Nunito']">
+          {done
+            ? "Documents में सेव हुआ / Saved to Documents"
+            : flagged
+            ? "सत्यापन हेतु भेजा गया / Sent for verification"
+            : "Pre-filled Application"}
+        </span>
+      </div>
+      {flagged && <ShieldCheck size={14} className="text-amber-500 flex-shrink-0" />}
+      <Download size={14} className="text-gray-400" />
+    </button>
+  );
+};
+
 // Download All button (reused from ChatBubble concept)
 const DownloadAllButton = ({ pdfUrls, backendUrl, userId }) => {
   const { tx } = useLanguage();
@@ -410,24 +455,22 @@ const DownloadAllButton = ({ pdfUrls, backendUrl, userId }) => {
   const handleDownload = async () => {
     if (downloading) return;
     setDownloading(true);
+    let savedCount = 0;
     for (let i = 0; i < pdfUrls.length; i++) {
       const p = pdfUrls[i];
       try {
-        const resp = await fetch(`${backendUrl}${p.pdf_url}`);
-        const blob = await resp.blob();
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `${(p.scheme_name || "Form").replace(/\s+/g, "_")}_Form.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
+        const fileName = `${(p.scheme_name || "Form").replace(/\s+/g, "_")}_Form.pdf`;
+        const resp = await api.get(p.pdf_url.replace(/^\/api/, ""), { responseType: "blob" });
+        await savePdf(resp.data, fileName, { openShare: false });
+        savedCount++;
       } catch {}
       if (i < pdfUrls.length - 1) await new Promise((r) => setTimeout(r, 500));
     }
     setDone(true);
     setDownloading(false);
+    if (savedCount > 0 && isNativePlatform()) {
+      toast.success(`${savedCount} फॉर्म Documents में सेव हुए / ${savedCount} forms saved to Documents`);
+    }
     try {
       await api.get(`/download-all?user_id=${userId || ""}&count=${pdfUrls.length}`);
     } catch {}

@@ -4,63 +4,7 @@ import api from "../lib/api";
 import { toast } from "sonner";
 import { useLanguage } from "../lib/i18n";
 import { Capacitor } from "@capacitor/core";
-import { Filesystem, Directory } from "@capacitor/filesystem";
-import { Share } from "@capacitor/share";
-
-function _blobToBase64(blob) {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onloadend = () => resolve(String(r.result).split(",")[1] || "");
-    r.onerror = reject;
-    r.readAsDataURL(blob);
-  });
-}
-
-// Persist a PDF blob. On the web the classic anchor download works; inside the
-// Android WebView it does nothing (no download handler), so write the file with
-// Capacitor Filesystem and, for a single form, open the share sheet so the
-// citizen can view, save or forward it. Returns the saved file name.
-async function savePdf(blob, fileName, { openShare = false } = {}) {
-  if (!Capacitor.isNativePlatform()) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName;
-    a.style.display = "none";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    return fileName;
-  }
-  const data = await _blobToBase64(blob);
-  let uri;
-  try {
-    const w = await Filesystem.writeFile({ path: fileName, data, directory: Directory.Documents, recursive: true });
-    uri = w.uri;
-  } catch (e) {
-    // Documents can be unavailable; Cache always works and the share sheet can
-    // still read it so the citizen keeps a copy.
-    const w = await Filesystem.writeFile({ path: fileName, data, directory: Directory.Cache, recursive: true });
-    uri = w.uri;
-  }
-  if (openShare) {
-    try {
-      await Share.share({ title: fileName, url: uri });
-    } catch { /* share dismissed; the file is already saved */ }
-  }
-  return fileName;
-}
-
-function escapeHtml(str) {
-  if (typeof str !== "string") return str;
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
-}
+import { savePdf } from "../lib/pdf";
 
 const EligibilityCard = ({ result }) => {
   const { tx, code } = useLanguage();
@@ -416,9 +360,12 @@ const FlaggedBlock = ({ flagged }) => {
 // /api/pdf/{id} sends no Authorization header and 401s.
 async function downloadPdfBlob(pdfPath, fileName) {
   const resp = await api.get(pdfPath.replace(/^\/api/, ""), { responseType: "blob" });
-  // Single form: save it and open the share sheet so the citizen can view or
-  // keep it (a bare anchor download is a no-op inside the Android WebView).
-  await savePdf(resp.data, fileName, { openShare: true });
+  // Single form: save straight to Documents (no share sheet), matching the
+  // download-all behaviour so the citizen always finds the file in one place.
+  await savePdf(resp.data, fileName, { openShare: false });
+  if (Capacitor.isNativePlatform()) {
+    toast.success(`${fileName} - Documents में सेव हुआ / Saved to Documents`);
+  }
 }
 
 const MultiPdfDownloadBlock = ({ pdfUrls, userId, backendUrl }) => {
@@ -591,7 +538,7 @@ export const ChatBubble = ({ message }) => {
         {isTranscription ? (
           <TranscriptionBlock message={message} />
         ) : (
-          <p className="text-sm text-gray-800 leading-relaxed whitespace-pre-line font-['Nunito']">{escapeHtml(message.content)}</p>
+          <p className="text-sm text-gray-800 leading-relaxed whitespace-pre-line font-['Nunito']">{message.content}</p>
         )}
 
         {/* Outcomes for schemes that produced no form, shown alongside the
